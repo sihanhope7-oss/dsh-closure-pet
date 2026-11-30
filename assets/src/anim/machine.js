@@ -270,6 +270,11 @@ export function createMachine(opts) {
     }
     if (event.type === 'CLICK') {
       if (s.work === 'outputting') s.talkBlocked = true
+      // 交互动画播放中再点：refresh 气泡与音效，但不重排动画（否则声音会累积）。
+      if (s.active && s.active.kind === 'overlay' && s.active.event === 'interact') {
+        fx.push({ type: 'notice', id: nextId(), event: 'interact', notice: EVENTS.interact.notice })
+        return fx
+      }
       fire('interact', fx)
       return fx
     }

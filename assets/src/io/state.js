@@ -16,6 +16,7 @@ export function createState(deps) {
   var applyOpacity = deps.applyOpacity
   var applyPlate = deps.applyPlate
   var isBubbleShown = deps.isBubbleShown
+  var playDoneSound = deps.playSound
 
   var pollTimer = 0
   var pollTimerMs = 0
@@ -71,6 +72,8 @@ export function createState(deps) {
         // 由 bubble 自己关闭，避免语音还没播完就被这里覆盖。
         if (kind !== 'completed') {
           runtime.fire('turn-interrupted')
+        } else if (playDoneSound) {
+          playDoneSound('turn-done')
         }
       }
 

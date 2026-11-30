@@ -13,6 +13,10 @@
 
 - `assets/audio/*.ogg` 借用自游戏内音效，相关权利归原权利人所有，**不在 MIT 授权范围内**。
   仅限个人本机娱乐使用；再分发前请自行确认权利。
+- `assets/audio/turndone.mp3`（本 fork 新增）为《明日方舟》卫戍协议「作战结束」音效
+  （游戏内部名 `ui.ON_ACT1AUTOCHESS_BATTLEOVER_NORMAL`，取自
+  https://github.com/ThiagoVsky/arknights-sound 的 `customse/act1autochess/act1autochess_b_ui_battleover_normal.mp3`），
+  同样不在 MIT 授权范围内，仅限个人本机娱乐使用。
 
 ## 字体
 

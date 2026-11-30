@@ -232,6 +232,21 @@ node --test "tests/*.test.mjs"
 | 翻译与文案 | 🌍 | 对话池文案、日文翻译与提示文本 |
 ---
 
+## 本 Fork 的改动
+
+本仓库 fork 自 [fengshiyangrouguan/dsh-closure-pet](https://github.com/fengshiyangrouguan/dsh-closure-pet)，基线为上游 `main`（v3.2.0）。相对上游的改动集中在交互细节，源码与 `lib/client.js` 均已同步（`npm i && node tools/build-client.mjs` 可重建）：
+
+| 改动 | 说明 | 位置 |
+|---|---|---|
+| 点击只报账 | 点击桌宠不再追加台词，气泡只显示余额、今日花费、使用源与峰谷倒计时 | `assets/src/ui/bubble.js` |
+| 数字配色 | 余额与各模型花费改用 DeepSeek 蓝 `#4D6BFE`，模型名保持灰 `#6b7280`；同一行内按像素折行且不会拆开「名字 金额」 | `assets/src/ui/bubble.js` |
+| 点击音效不叠加 | 交互动画播放中再点击改为立即刷新气泡并重放一声，不再排队重播整段动画；同名音效重复触发时先停旧声源 | `assets/src/anim/machine.js`、`assets/src/audio.js` |
+| 只管点击音 | `playSound` 只放行 `click`，工具失败/回合中断/到账等提示音静音 | `assets/src/audio.js` |
+| 完成一轮音效 | 一轮正常结束时播卫戍协议「作战结束」音（`turn-done` → `turndone`），中断仍走 `turnfail` | `assets/src/io/state.js`、`assets/src/audio.js` |
+| 谷价贴画 | 折扣池改为 `-50% / -75% / -95% / -99%`，按 40/40/10/10 抽签；抽到 `-99%` 时从贴画位置迸出彩纸屑并完整落到窗口底部 | `assets/src/ui/sticker.js` |
+
+安装本 fork：`plugin_manager install_bundle` 指向本仓库的 release tgz（或 `npm pack` 后本地安装）。手改 `assets/src` 后必须重建 `lib/client.js`，否则运行的是旧 bundle。
+
 ## 许可证
 
 代码部分采用 [MIT License](LICENSE)；角色形象、借用音效、字体与衍生素材的权利与限制请参见顶部声明及 [`NOTICE.md`](NOTICE.md)。

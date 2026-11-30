@@ -212,12 +212,19 @@ export function createBubble(deps) {
       var r = rows[i]
       if (r === null || r === undefined) continue
       if (typeof r === 'string') out.push({ text: r, size: BUBBLE_SIZE })
-      else out.push({
-        text: String(r.text === undefined || r.text === null ? '' : r.text),
-        size: tiers ? (r.size || BUBBLE_SIZE) : BUBBLE_SIZE,
-        color: tiers ? (r.color || '') : '',
-        bold: tiers ? !!r.bold : false,
-      })
+      else {
+        // parts：同一行内多段不同颜色的文本（脚注用），折行按不可拆片段处理
+        var parts = tiers && Array.isArray(r.parts) && r.parts.length ? r.parts : null
+        var text = String(r.text === undefined || r.text === null ? '' : r.text)
+        if (parts && !text) text = joinParts(parts)
+        out.push({
+          text: text,
+          parts: parts,
+          size: tiers ? (r.size || BUBBLE_SIZE) : BUBBLE_SIZE,
+          color: tiers ? (r.color || '') : '',
+          bold: tiers ? !!r.bold : false,
+        })
+      }
     }
     return out
   }
@@ -227,6 +234,12 @@ export function createBubble(deps) {
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
+  }
+
+  function joinParts(parts) {
+    var out = ''
+    for (var i = 0; i < parts.length; i++) out += String(parts[i] && parts[i].text === undefined ? '' : parts[i].text)
+    return out
   }
 
   function renderBubble(rows, tailCenterX, tailUp) {
@@ -240,6 +253,40 @@ export function createBubble(deps) {
     var flat = []
     for (var li = 0; li < rows.length; li++) {
       var row = rows[li]
+      if (row.parts && row.parts.length) {
+        // 多色行：把 noBreak 片段并进前一片段，再按片段整体折行，避免金额被拆开
+        var chunks = []
+        for (var ci = 0; ci < row.parts.length; ci++) {
+          var cp = row.parts[ci] || {}
+          var ctext = String(cp.text === undefined || cp.text === null ? '' : cp.text)
+          if (!ctext) continue
+          var piece = { text: ctext, color: cp.color || row.color, bold: cp.bold === undefined ? row.bold : !!cp.bold }
+          var cw = measureText(ctext, row.size)
+          var prevChunk = chunks.length ? chunks[chunks.length - 1] : null
+          if (cp.noBreak && prevChunk) {
+            prevChunk.parts.push(piece)
+            prevChunk.w += cw
+          } else {
+            chunks.push({ parts: [piece], w: cw })
+          }
+        }
+        var line = []
+        var lineW = 0
+        for (var gi = 0; gi < chunks.length; gi++) {
+          var chunk = chunks[gi]
+          if (line.length && lineW + chunk.w > maxW) {
+            // 折行后行尾悬空的分隔符要去掉
+            while (line.length && /^[\s\u00B7]+$/.test(line[line.length - 1].text)) line.pop()
+            flat.push({ text: joinParts(line), parts: line, size: row.size, color: row.color, bold: row.bold })
+            line = []
+            lineW = 0
+          }
+          line = line.concat(chunk.parts)
+          lineW += chunk.w
+        }
+        if (line.length) flat.push({ text: joinParts(line), parts: line, size: row.size, color: row.color, bold: row.bold })
+        continue
+      }
       var segments = String(row.text).split(/\r?\n/)
       for (var si = 0; si < segments.length; si++) {
         var parts = wrapText(segments[si], maxW, row.size)
@@ -281,7 +328,21 @@ export function createBubble(deps) {
       var style = 'display:block;font-size:' + bubblePx(rr.size) + 'px;line-height:' + bubbleLineH(rr.size) + 'px'
       if (rr.color) style += ';color:' + rr.color
       if (rr.bold) style += ';font-weight:700'
-      html += '<span style="' + style + '">' + escapeHtml(rr.text) + '</span>'
+      if (rr.parts && rr.parts.length) {
+        // 片段之间的空格要保留，否则「名字 金额」会粘在一起
+        style += ';white-space:pre'
+        var inner = ''
+        for (var qi = 0; qi < rr.parts.length; qi++) {
+          var q = rr.parts[qi]
+          var qs = ''
+          if (q.color) qs += 'color:' + q.color
+          if (q.bold) qs += (qs ? ';' : '') + 'font-weight:700'
+          inner += qs ? '<span style="' + qs + '">' + escapeHtml(q.text) + '</span>' : escapeHtml(q.text)
+        }
+        html += '<span style="' + style + '">' + inner + '</span>'
+      } else {
+        html += '<span style="' + style + '">' + escapeHtml(rr.text) + '</span>'
+      }
     }
     bubbleTextEl.innerHTML = html
   }
@@ -330,12 +391,19 @@ export function createBubble(deps) {
 
   // 使用源脚注：把当日花费按 provider/model 聚合成一行短标签。
   // 同一 provider 连续出现时只写一次，例：官方 v4-pro ¥1.60 · v4-flash ¥0.24
-  function sourceFootnote(sp) {
+  var FOOT_NAME_COLOR = '#6b7280'
+  var FOOT_MONEY_COLOR = '#4D6BFE'
+
+  // 返回片段数组：使用源名字灰色、金额蓝色；带 noBreak 的片段不与前段拆开
+  function sourceFootnoteParts(sp) {
     var list = sp && sp.sources
-    if (!Array.isArray(list) || !list.length) return ''
+    if (!Array.isArray(list) || !list.length) return []
     var parts = []
     var shown = 0
     var lastProvider = null
+    var push = function (text, color, noBreak) {
+      if (text) parts.push({ text: text, color: color, noBreak: !!noBreak })
+    }
     for (var i = 0; i < list.length && shown < 3; i++) {
       var rec = list[i]
       var cost = Number(rec.cost) || 0
@@ -347,13 +415,15 @@ export function createBubble(deps) {
       else label = mdl
       if (!label) label = '未知源'
       lastProvider = prov || lastProvider
-      parts.push(label + ' ' + fmtMoney(cost, 'CNY'))
+      if (shown > 0) push(' · ', FOOT_NAME_COLOR, true)
+      push(label + ' ', FOOT_NAME_COLOR)
+      push(fmtMoney(cost, 'CNY'), FOOT_MONEY_COLOR, true)
       shown++
     }
-    if (!parts.length) return ''
+    if (!parts.length) return []
     var rest = list.length - shown
-    if (rest > 0) parts.push('+' + rest)
-    return parts.join(' · ')
+    if (rest > 0) push(' · +' + rest, FOOT_NAME_COLOR)
+    return parts
   }
 
   // 气泡内容：金额行最大，其余为小字辅助行（分级排版由 bubbleTiers 开关控制）
@@ -379,9 +449,9 @@ export function createBubble(deps) {
     if (bubbleDialogText && Date.now() < bubbleDialogUntil) {
       var info = infoLines()
       if (info.length && info[0].bold && info[0].size >= BUBBLE_SIZE_MID) {
-        info[0] = { text: '余额 ' + info[0].text, size: info[0].size, bold: info[0].bold }
+        info[0] = { text: '余额 ' + info[0].text, size: info[0].size, color: info[0].color, bold: info[0].bold }
       }
-      return info.concat([{ text: bubbleDialogText, size: BUBBLE_SIZE, bold: false }])
+      return info
     }
     return infoLines()
   }
@@ -396,7 +466,7 @@ export function createBubble(deps) {
       var amountSize = measureText(amountText, BUBBLE_SIZE_BIG) > bubblePx(BUBBLE_MAX_W)
         ? BUBBLE_SIZE_MID
         : BUBBLE_SIZE_BIG
-      rows.push({ text: amountText, size: amountSize, bold: true })
+      rows.push({ text: amountText, size: amountSize, color: '#4D6BFE', bold: true })
       var hint = ''
       if (b.low) hint = '要花光了哦！'
       if (b.stale) hint = (hint ? hint + ' ' : '') + '未刷新'
@@ -413,8 +483,8 @@ export function createBubble(deps) {
         if (Number(sp.turnAmount) > 0) parts.push('本轮 ' + fmtMoney(sp.turnAmount, 'CNY'))
         rows.push({ text: parts.join(' · '), size: BUBBLE_SIZE })
         // 使用源脚注：同样字号、颜色压淡
-        var foot = sourceFootnote(sp)
-        if (foot) rows.push({ text: foot, size: BUBBLE_SIZE, color: '#6b7280' })
+        var foot = sourceFootnoteParts(sp)
+        if (foot.length) rows.push({ parts: foot, size: BUBBLE_SIZE })
       }
       var peak = s.period === 'peak'
       var left = s.periodNextChangeAt ? Math.max(0, s.periodNextChangeAt - Date.now()) : null
